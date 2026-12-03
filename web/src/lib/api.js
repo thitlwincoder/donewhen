@@ -176,7 +176,11 @@ export const api = {
 	// One request for a board drag: new column plus the neighbours at the drop point.
 	moveIssue: (id, b) => request('POST', `/issues/${id}/move`, b),
 	comments: (id) => request('GET', `/issues/${id}/comments`),
-	addComment: (id, bodyMd) => request('POST', `/issues/${id}/comments`, { bodyMd }),
+	// kind: 'comment' (default) or 'decision', a choice recorded on the ticket.
+	addComment: (id, bodyMd, kind = 'comment') => request('POST', `/issues/${id}/comments`, { bodyMd, kind }),
+	// sessions — Claude Code token usage (read side; the CLI writes them)
+	sessions: (q = '') => request('GET', '/sessions' + q),
+	sessionSummary: (q = '') => request('GET', '/sessions/summary' + q),
 	issueActivity: (id) => request('GET', `/issues/${id}/activity`),
 	activity: (q = {}) => {
 		const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v));
@@ -209,6 +213,12 @@ export const api = {
 	document: (id) => request('GET', `/documents/${id}`),
 	saveDocument: (b) => request('POST', '/documents', b),
 	deleteDocument: (id) => request('DELETE', `/documents/${id}`),
+
+	// handoff (BIZ-280): one note per project, saved as versions
+	handoff: (iniId, version) => request('GET', `/initiatives/${iniId}/handoff${version ? `?version=${version}` : ''}`),
+	handoffVersions: (iniId) => request('GET', `/initiatives/${iniId}/handoff/versions`),
+	handoffFormat: () => request('GET', '/handoff/format'),
+	saveHandoff: (iniId, body, summary) => request('PUT', `/initiatives/${iniId}/handoff`, { body, summary }),
 
 	// tokens
 	tokens: () => request('GET', '/tokens'),

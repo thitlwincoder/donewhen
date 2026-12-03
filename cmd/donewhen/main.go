@@ -10,6 +10,8 @@
 //	donewhen workspace ...         list/create workspaces and grant access
 //	donewhen demo [--workspace s]  seed a sample "Demo" workspace
 //	donewhen genvapid              print a fresh VAPID keypair
+//	donewhen sessions push ...     send Claude Code or OpenCode session token usage to a server
+//	donewhen handoff import ...    save a Markdown file as a project's next handoff version
 package main
 
 import (
@@ -62,8 +64,12 @@ func main() {
 		runWorkspace(os.Args[2:])
 	case "demo":
 		runDemo(os.Args[2:])
+	case "handoff":
+		runHandoff(os.Args[2:])
 	case "genvapid":
 		runGenVAPID()
+	case "sessions":
+		os.Exit(runSessions(os.Args[2:], config.Getenv, os.Stdout, os.Stderr))
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -84,6 +90,12 @@ usage:
   donewhen token <name> [ws]     create an API token; pass a workspace slug to pin it
   donewhen user <email> <pass>   create the initial user
   donewhen genvapid              print a fresh VAPID keypair
+  donewhen handoff import --initiative <name|id> --file <path>   save a Markdown file as the next handoff version (needs DONEWHEN_URL + a token)
+
+  donewhen sessions push --file <transcript.jsonl>          send one Claude Code session's token usage
+  donewhen sessions push --dir <dir> [--since YYYY-MM-DD]   send every session under a folder
+  donewhen sessions push --opencode [--db <path>]           send every OpenCode session
+                                 (env DONEWHEN_URL, DONEWHEN_TOKEN, DONEWHEN_WORKSPACE; see docs/SESSIONS.md)
 
   donewhen demo [--workspace <slug>]           seed a sample workspace (needs a user; safe to repeat)
 

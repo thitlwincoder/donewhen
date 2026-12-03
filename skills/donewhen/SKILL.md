@@ -25,10 +25,12 @@ The hard rules (confirm before creating, the checklist gates In Review and Done,
 | Read one | `get_issue` |
 | Create / update / move | `save_issue` (no id = create; `state` = a status name; `blockedBy` = keys it waits on) |
 | Epics and initiatives | `list_projects`, `get_project`, `save_project`, `list_initiatives`, `save_initiative` |
-| Comments | `list_comments`, `save_comment` |
+| Comments and decisions | `list_comments`, `save_comment` (`kind: "decision"` for a choice made on the ticket; `get_issue` returns them) |
+| Session handoff | `get_handoff` (initiative name or id; latest, or `version`), `save_handoff` (`initiative`, `body`, `summary`) |
+| What to take next | `next_issues` (the critical path first) |
 | Labels and states | `list_issue_labels`, `create_issue_label`, `list_issue_statuses` |
 | Done-when | `get_criteria`, `set_criteria`, `check_criterion` |
-| Record | `link_commit`, `save_document`, `set_issue_dev`, `get_activity`, `list_issues_missing_docs` |
+| Record | `link_commit`, `save_document`, `delete_document`, `set_issue_dev`, `get_activity`, `list_issues_missing_docs` |
 
 ## Writing a ticket
 
@@ -68,3 +70,16 @@ Read [TICKETS.md](TICKETS.md) before writing or rewriting any ticket, and follow
 ## Moving tickets as work happens
 
 Drive the states yourself as the work moves: Triage when captured, Aligning while discussing, Ready when the spec is locked, In Progress while building, Blocked (with a comment saying why) when it cannot finish without the user, In Review at the PR, Done at merge.
+
+## Session handoff
+
+Each project (initiative) has one handoff note in DoneWhen, with history. It replaces a local `HANDOFF.md`.
+
+- **Session start:** call `get_handoff` for the project you work in, and read it before anything else. `null` with the hint "No handoff yet" means there is none: start from the `template` it returns, and ask before inventing content. If the handoff and the ticket states differ, **trust the ticket states**.
+- **Session end, or before the context runs out:** call `save_handoff` with the **full new text** in the template, plus a one-line `summary`. The new version replaces the handoff; the old one stays in the history. Replace, never append: keep what is still true, remove what is done.
+- **Who saves:** only the coordinator. Builders and reviewers write progress in ticket comments, never in the handoff.
+- **Format** (`get_handoff` returns it as `rules` and `template`): six headings in this order: `## Now`, `## In flight`, `## Next steps`, `## Waiting on owner`, `## Rules and gotchas`, `## Where things are`. At most 150 lines and 12,000 characters. No dated "Update 17:45" logs.
+- A save with a heading missing is refused with `handoff_sections_missing` (it lists them). Too long is refused with `handoff_too_long`. If In flight names a Done or Canceled ticket, the save works and returns `done_tickets`: remove those from the next save.
+- Old free-form handoffs still open. `donewhen handoff import --legacy` loads an old file without the checks.
+- `summary` is one line (at most 200 characters) that says what changed in this version.
+- The owner reads and edits it in the web app under **Handoff**.

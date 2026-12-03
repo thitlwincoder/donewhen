@@ -223,6 +223,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/initiatives/{id}", s.wsGuard(s.handleGetInitiative))
 	mux.HandleFunc("PATCH /api/initiatives/{id}", s.wsGuard(s.handleUpdateInitiative))
 	mux.HandleFunc("DELETE /api/initiatives/{id}", s.wsGuard(s.handleDeleteInitiative))
+	mux.HandleFunc("GET /api/handoff/format", s.wsGuard(s.handleHandoffFormat))
+	mux.HandleFunc("GET /api/initiatives/{id}/handoff", s.wsGuard(s.handleGetHandoff))
+	mux.HandleFunc("GET /api/initiatives/{id}/handoff/versions", s.wsGuard(s.handleListHandoffVersions))
+	mux.HandleFunc("PUT /api/initiatives/{id}/handoff", s.wsGuard(s.handlePutHandoff))
 
 	// Projects.
 	mux.HandleFunc("GET /api/projects", s.wsGuard(s.handleListProjects))
@@ -263,6 +267,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/issues/{id}/blockers", s.wsGuard(s.handleSetBlockers))
 	mux.HandleFunc("GET /api/blockers", s.wsGuard(s.handleListBlockLinks))
 	mux.HandleFunc("GET /api/blocked", s.wsGuard(s.handleListBlocked))
+	mux.HandleFunc("GET /api/next", s.wsGuard(s.handleNext))
+	mux.HandleFunc("GET /api/decisions", s.wsGuard(s.handleListDecisions))
 	mux.HandleFunc("GET /api/views", s.wsGuard(s.handleListViews))
 	mux.HandleFunc("POST /api/views", s.wsGuard(s.handleCreateView))
 	mux.HandleFunc("PATCH /api/views/{id}", s.wsGuard(s.handleUpdateView))
@@ -276,6 +282,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/documents/{id}", s.wsGuard(s.handleGetDocument))
 	mux.HandleFunc("PATCH /api/documents/{id}", s.wsGuard(s.handleUpdateDocument))
 	mux.HandleFunc("DELETE /api/documents/{id}", s.wsGuard(s.handleDeleteDocument))
+
+	// Agent sessions and token usage (BIZ-278).
+	mux.HandleFunc("PUT /api/sessions/{externalId}", s.wsGuard(s.handlePutSession))
+	mux.HandleFunc("GET /api/sessions", s.wsGuard(s.handleListSessions))
+	mux.HandleFunc("GET /api/sessions/summary", s.wsGuard(s.handleSessionSummary))
 
 	// Push.
 	// bulk import (external tracker → DoneWhen)

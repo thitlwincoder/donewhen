@@ -192,9 +192,16 @@ type Comment struct {
 	IssueID   string    `json:"issueId"`
 	BodyMD    string    `json:"bodyMd"`
 	Actor     string    `json:"actor"` // human | ai
-	Kind      string    `json:"kind"`  // comment | blocked_reason
+	Kind      string    `json:"kind"`  // comment | decision | blocked_reason
 	CreatedAt time.Time `json:"createdAt"`
 }
+
+// Comment kinds a caller may write. blocked_reason is written only by a move
+// to Blocked.
+const (
+	CommentKindComment  = "comment"
+	CommentKindDecision = "decision"
+)
 
 type Document struct {
 	ID           string    `json:"id"`
@@ -231,4 +238,16 @@ type Activity struct {
 	ToVal      string    `json:"to,omitempty"`
 	Detail     string    `json:"detail,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// Handoff is one saved version of a project's handoff note (BIZ-280). The
+// latest version is the handoff; older ones are its history. List rows leave
+// BodyMD empty.
+type Handoff struct {
+	Version      int       `json:"version"`
+	InitiativeID string    `json:"initiativeId"`
+	BodyMD       string    `json:"bodyMd,omitempty"`
+	Summary      string    `json:"summary"`
+	Actor        string    `json:"actor"` // human | ai
+	CreatedAt    time.Time `json:"createdAt"`
 }

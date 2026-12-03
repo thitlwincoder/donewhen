@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -10,6 +12,7 @@ import (
 	"github.com/johnreginald/donewhen/internal/auth"
 	"github.com/johnreginald/donewhen/internal/events"
 	"github.com/johnreginald/donewhen/internal/models"
+	"github.com/johnreginald/donewhen/internal/service"
 	"github.com/johnreginald/donewhen/internal/store"
 )
 
@@ -40,9 +43,11 @@ func (d *deps) registerContent(s *server.MCPServer) {
 	})
 
 	s.AddTool(mcp.NewTool("save_comment",
-		mcp.WithDescription("Add a comment to an issue."),
+		mcp.WithDescription("Add a comment to an issue. kind 'decision' records a choice made on the ticket "+
+			"(who decided what, and why); get_issue returns the ticket's decisions so the next agent reads them first."),
 		mcp.WithString("issueId", mcp.Required(), mcp.Description("Issue id or key")),
 		mcp.WithString("body", mcp.Required(), mcp.Description("Markdown comment body")),
+		mcp.WithString("kind", mcp.Enum("comment", "decision"), mcp.Description("comment (default) or decision")),
 		wsArg(),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		ref, err := req.RequireString("issueId")
@@ -61,7 +66,7 @@ func (d *deps) registerContent(s *server.MCPServer) {
 		if err != nil {
 			return toolErr(err), nil
 		}
-		c, err := d.svc.AddComment(ctx, wsID, is.ID, body, auth.ActorAI)
+		c, err := d.svc.AddCommentKind(ctx, wsID, is.ID, body, auth.ActorAI, req.GetString("kind", models.CommentKindComment))
 		if err != nil {
 			return toolErr(err), nil
 		}
@@ -211,6 +216,91 @@ func (d *deps) registerContent(s *server.MCPServer) {
 		return jsonResult(saved)
 	})
 
+	s.AddTool(mcp.NewTool("delete_document",
+		mcp.WithDescription("Delete a document by id. Irreversible; pass the document id from list_documents or get_document."),
+		mcp.WithString("id", mcp.Required(), mcp.Description("Document id")),
+		wsArg(),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		id, err := req.RequireString("id")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		wsID, err := d.scopeOne(ctx, req, documentRef(id))
+		if err != nil {
+			return toolErr(err), nil
+		}
+		if err := d.store.DeleteDocument(ctx, wsID, id); err != nil {
+			return toolErr(err), nil
+		}
+		d.svc.Bus.Publish(events.Event{Type: events.DocumentDeleted, WorkspaceID: wsID, DocumentID: id})
+		return jsonResult(map[string]string{"status": "deleted", "id": id})
+	})
+
+	// ---- handoff ----
+	s.AddTool(mcp.NewTool("get_handoff",
+		mcp.WithDescription("Read a project's handoff: the note the last session left for the next one. "+
+			"Call it at the start of a session. Returns the latest version (or the one you name) with its "+
+			"body, summary, actor, time and version number, plus `rules` and `template`: the format every "+
+			"handoff must follow (six fixed sections, 150 lines, 12,000 characters)."),
+		mcp.WithString("initiative", mcp.Required(), mcp.Description("Project (initiative) id or name")),
+		mcp.WithNumber("version", mcp.Description("Version number; omit for the latest")),
+		wsArg(),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		ref, err := req.RequireString("initiative")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		wsID, ini, err := d.findInitiative(ctx, req, ref)
+		if err != nil {
+			return toolErr(err), nil
+		}
+		version := 0
+		if v := argInt(req, "version"); v != nil {
+			version = *v
+		}
+		h, err := d.store.GetHandoff(ctx, wsID, ini.ID, version)
+		if errors.Is(err, store.ErrNotFound) && version == 0 {
+			return jsonResult(map[string]any{"handoff": nil, "hint": "No handoff yet. Use save_handoff.",
+				"rules": service.HandoffRules, "template": service.HandoffTemplate()})
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			return mcp.NewToolResultError(fmt.Sprintf("handoff version %d not found for %s", version, ini.Name)), nil
+		}
+		if err != nil {
+			return toolErr(err), nil
+		}
+		return jsonResult(struct {
+			models.Handoff
+			Rules    string `json:"rules"`
+			Template string `json:"template"`
+		}{h, service.HandoffRules, service.HandoffTemplate()})
+	})
+
+	s.AddTool(mcp.NewTool("save_handoff",
+		mcp.WithDescription("Save a project's handoff as a new version. Call it at the end of a session with the "+
+			"FULL updated text (not a diff): the latest version replaces the old one, which stays in the history. "+
+			"The body must follow the template from get_handoff (six fixed sections, at most 150 lines and 12,000 "+
+			"characters), or the save is refused. Only the coordinator saves; builders write ticket comments."),
+		mcp.WithString("initiative", mcp.Required(), mcp.Description("Project (initiative) id or name")),
+		mcp.WithString("body", mcp.Required(), mcp.Description("The whole handoff, as Markdown (at most 200,000 characters)")),
+		mcp.WithString("summary", mcp.Required(), mcp.Description("One line: what changed in this version (at most 200 characters)")),
+		wsArg(),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		ref, err := req.RequireString("initiative")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		wsID, ini, err := d.findInitiative(ctx, req, ref)
+		if err != nil {
+			return toolErr(err), nil
+		}
+		h, err := d.svc.SaveHandoff(ctx, wsID, ini.ID, req.GetString("body", ""), req.GetString("summary", ""), "ai", false)
+		if err != nil {
+			return toolErr(err), nil
+		}
+		return jsonResult(map[string]any{"version": h.Version, "initiative": ini.Name, "done_tickets": h.DoneTickets})
+	})
+
 	// ---- coverage ----
 	s.AddTool(mcp.NewTool("list_issues_missing_docs",
 		mcp.WithDescription("List completed (Done) issues that have no attached document yet — the gaps in the "+
@@ -243,4 +333,14 @@ func (d *deps) registerContent(s *server.MCPServer) {
 		}
 		return jsonResult(u)
 	})
+}
+
+// findInitiative resolves an initiative named by id or name in the workspaces
+// this call can reach (or the one it names).
+func (d *deps) findInitiative(ctx context.Context, req mcp.CallToolRequest, ref string) (string, models.Initiative, error) {
+	wsIDs, err := d.scopeAll(ctx, req)
+	if err != nil {
+		return "", models.Initiative{}, err
+	}
+	return d.store.FindInitiative(ctx, wsIDs, ref)
 }
